@@ -17,7 +17,7 @@ def test_settings_defaults_and_directories(monkeypatch):
     from app.core.config import clear_settings_cache
 
     monkeypatch.setenv("ENVIRONMENT", "production")
-    monkeypatch.setenv("CORS_ORIGINS", "*, https://app.example.com")
+    monkeypatch.setenv("CORS_ORIGINS", "*, https://app.example.com/")
     monkeypatch.setenv("GROQ_API_KEY", "  gsk-trimmed-key  ")
     clear_settings_cache()
     prod_settings = get_settings()

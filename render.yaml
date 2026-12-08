@@ -4,7 +4,7 @@ services:
     runtime: python
     rootDir: backend
     plan: standard
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements-render.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     disk:
@@ -23,7 +23,7 @@ services:
       - key: CHROMA_PERSIST_DIR
         value: /app/storage/chroma_data
       - key: CORS_ORIGINS
-        sync: false
+        value: https://ai-multimedia-qa-ochre.vercel.app
       - key: GROQ_API_KEY
         sync: false
       - key: GROQ_MODEL

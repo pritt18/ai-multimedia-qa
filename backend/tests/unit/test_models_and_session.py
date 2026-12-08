@@ -80,3 +80,9 @@ def test_db_health_and_postgres_engine_branch(monkeypatch):
     assert captured["url"].startswith("postgresql+psycopg2://")
     assert captured["kwargs"].get("pool_pre_ping") is True
     assert db_session.check_db_health() is False
+
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@render-db:5432/db")
+    clear_settings_cache()
+    db_session.reset_db_engine()
+    db_session.get_engine()
+    assert captured["url"].startswith("postgresql://")

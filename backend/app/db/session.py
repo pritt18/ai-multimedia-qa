@@ -27,6 +27,8 @@ def get_engine() -> Engine:
     if _engine is None:
         settings = get_settings()
         db_url = settings.database_url
+        if db_url.startswith("postgres://"):
+            db_url = db_url.replace("postgres://", "postgresql://", 1)
         if db_url.startswith("sqlite"):
             _engine = create_engine(
                 db_url,

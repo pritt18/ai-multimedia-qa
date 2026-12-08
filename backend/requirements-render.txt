@@ -1,0 +1,14 @@
+# Lightweight cloud dependencies for Render (use with WHISPER_MODE=api and EMBEDDING_PROVIDER=openai)
+fastapi
+uvicorn
+python-multipart
+pydantic-settings
+sqlalchemy
+psycopg2-binary
+chromadb
+
+langchain
+langchain-groq
+langchain-text-splitters
+pypdf
+openai
