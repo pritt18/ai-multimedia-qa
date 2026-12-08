@@ -1,4 +1,5 @@
 from functools import lru_cache
+import logging
 from pathlib import Path
 from typing import Literal
 
@@ -56,12 +57,34 @@ class Settings(BaseSettings):
         return origins
 
     def ensure_directories(self) -> None:
-        self.upload_dir.mkdir(parents=True, exist_ok=True)
-        self.chroma_persist_dir.mkdir(parents=True, exist_ok=True)
+        self.upload_dir = _ensure_dir_with_fallback(
+            self.upload_dir, BASE_DIR / "uploads", "upload"
+        )
+        self.chroma_persist_dir = _ensure_dir_with_fallback(
+            self.chroma_persist_dir, BASE_DIR / "chroma_data", "chroma"
+        )
         if self.database_url.startswith("sqlite:///"):
             raw_path = self.database_url.removeprefix("sqlite:///")
             if raw_path != ":memory:":
                 Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
+
+
+def _ensure_dir_with_fallback(target: Path, fallback: Path, label: str) -> Path:
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        return target
+    except OSError as exc:
+        if target.resolve(strict=False) == fallback.resolve(strict=False):
+            raise
+        logging.getLogger(__name__).warning(
+            "Unable to initialize %s directory '%s' (%s); falling back to '%s'.",
+            label,
+            target,
+            exc,
+            fallback,
+        )
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
 
 
 @lru_cache
