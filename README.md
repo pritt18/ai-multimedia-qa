@@ -312,3 +312,101 @@ npm run build
 - Add OCR support (such as Tesseract or vision-based extraction) for scanned PDFs.
 - Add user authentication and per-user document/collection isolation.
 - Support cloud object storage (such as S3 or Cloudflare R2) alongside managed vector storage for horizontal backend scaling.
+
+1. Upload PDF/audio/video
+2. Backend extracts text/transcription
+3. Text converted into embeddings
+4. Embeddings stored in FAISS vector database
+5. User asks questions
+6. Relevant context retrieved using semantic similarity
+7. LLM generates final answer
+
+---
+
+# AI Workflow
+
+## PDF Pipeline
+
+PDF → Text Extraction → Chunking → Embeddings → FAISS → LLM
+
+## Multimedia Pipeline
+
+Audio/Video → Whisper Transcription → Timestamp Extraction → FAISS → LLM
+
+---
+
+# Screenshots
+
+## Dashboard
+
+![alt text](Dashboard.png)
+
+## Chatbot UI
+
+![alt text](ChatbotUI.png)
+
+## Timestamp Search
+
+![alt text](TimestampSearch.png)
+
+<img width="1115" height="636" alt="image" src="https://github.com/user-attachments/assets/41693cf5-6609-4ca6-af17-19c0804e3951" />
+
+
+
+---
+
+# Future Improvements
+
+* User Authentication
+* Streaming AI Responses
+* MongoDB Integration
+* Cloud Storage
+* Multi-file Context Search
+* Real-time Collaboration
+
+---
+
+# Demo Video
+
+https://drive.google.com/file/d/1S2IXzugnJpjdB7DYgMg1KzWSwbuz0jQU/view?usp=sharing
+
+
+---
+
+# Live Deployment
+
+Frontend:
+https://ai-multimedia-qa-ochre.vercel.app
+
+Backend:
+https://ai-multimedia-qa-rbmk.onrender.com/docs
+
+
+---
+
+# Author
+
+Pritam Gangurde
+
+LinkedIn:
+https://www.linkedin.com/in/pritam-gangurde-b51528249
+
+GitHub:
+https://github.com/pritt18
+
+Email:
+pritamgangurde18@gmail.com
+
+---
+
+# Conclusion
+
+This project demonstrates practical implementation of:
+
+* Retrieval-Augmented Generation (RAG)
+* Vector Databases
+* Large Language Models
+* Multimedia AI Processing
+* Full-Stack AI Development
+
+The application provides an intelligent and interactive way to explore documents and multimedia content using AI.
