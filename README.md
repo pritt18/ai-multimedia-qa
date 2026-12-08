@@ -1,6 +1,6 @@
 # Multimodal AI Knowledge Assistant
 
-An AI-powered workspace for uploading PDF documents, audio recordings, and video files, generating grounded summaries, and asking questions with streaming responses and direct page or timestamp citations.
+An AI-powered workspace that unifies PDF documents, audio recordings, and video files into a single semantic knowledge base. Upload content to extract text or timestamped transcripts, generate cached summaries, ask grounded questions over streaming RAG, and jump directly to cited pages or playback timestamps.
 
 ## Key Features
 
@@ -69,7 +69,7 @@ npm run dev
 
 ## Environment Variables
 
-Place backend settings in `backend/.env`, frontend settings in `frontend/.env`, and optional Compose overrides in root `.env` using the corresponding `.env.example` templates:
+Place backend settings in `backend/.env`, frontend settings in `frontend/.env`, and optional Compose overrides in root `.env`. See `backend/.env.example`, `frontend/.env.example`, and `.env.example` for the complete configuration reference:
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
@@ -85,7 +85,7 @@ Place backend settings in `backend/.env`, frontend settings in `frontend/.env`, 
 
 ## Docker Setup
 
-Configure `GROQ_API_KEY` in `backend/.env` or root `.env`, then run PostgreSQL, FastAPI (`http://localhost:8000`), and the React UI (`http://localhost:3000`):
+Configure `GROQ_API_KEY` in `backend/.env` or root `.env`, then start PostgreSQL (`localhost:5432`), FastAPI (`http://localhost:8000`), and the React UI (`http://localhost:3000`):
 
 ```bash
 docker compose up -d --build
