@@ -4,6 +4,13 @@ __pycache__/
 .env
 uploads/
 vectors/
+chroma_data/
+data/
 dist/
 build/
+coverage/
+htmlcov/
+.pytest_cache/
+.coverage
 *.pyc
+desktop.ini
