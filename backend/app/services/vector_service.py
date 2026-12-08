@@ -15,6 +15,10 @@ from app.services.whisper_service import TranscriptSegmentData
 logger = get_logger(__name__)
 
 
+class VectorRetrievalError(RuntimeError):
+    """Raised when querying the vector store fails."""
+
+
 class Embedder(Protocol):
     def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
     def embed_query(self, text: str) -> list[float]: ...
@@ -231,21 +235,25 @@ def query_document_chunks(
     if not cleaned_query:
         return []
 
-    collection = get_knowledge_collection()
-    existing = collection.get(where={"document_id": document_id}, include=[])
-    doc_count = len(existing.get("ids") or [])
-    if doc_count == 0:
-        return []
+    try:
+        collection = get_knowledge_collection()
+        existing = collection.get(where={"document_id": document_id}, include=[])
+        doc_count = len(existing.get("ids") or [])
+        if doc_count == 0:
+            return []
 
-    active_embedder = embedder or get_embedder(settings)
-    query_vec = active_embedder.embed_query(cleaned_query)
+        active_embedder = embedder or get_embedder(settings)
+        query_vec = active_embedder.embed_query(cleaned_query)
 
-    results = collection.query(
-        query_embeddings=[query_vec],
-        n_results=min(k, doc_count),
-        where={"document_id": document_id},
-        include=["documents", "metadatas", "distances"],
-    )
+        results = collection.query(
+            query_embeddings=[query_vec],
+            n_results=min(k, doc_count),
+            where={"document_id": document_id},
+            include=["documents", "metadatas", "distances"],
+        )
+    except Exception as exc:
+        logger.exception("Vector retrieval failed for document %s: %s", document_id, exc)
+        raise VectorRetrievalError("Unable to retrieve document context from the vector store.") from exc
 
     docs = (results.get("documents") or [[]])[0]
     metas = (results.get("metadatas") or [[]])[0]

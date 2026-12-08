@@ -6,6 +6,10 @@ import * as docsApi from "../api/documents";
 import * as summaryApi from "../api/summary";
 import * as tsApi from "../api/timestamps";
 import { ChatPanel } from "../components/chat/ChatPanel";
+import { ConfirmDialog } from "../components/common/ConfirmDialog";
+import { MarkdownRenderer, sanitizeHref } from "../components/common/MarkdownRenderer";
+import { StatusBadge } from "../components/common/StatusBadge";
+import { Header } from "../components/layout/Header";
 import { MediaPlayer } from "../components/media/MediaPlayer";
 import { TimestampSearch } from "../components/media/TimestampSearch";
 import { TranscriptPanel } from "../components/media/TranscriptPanel";
@@ -91,6 +95,174 @@ describe("FileUpload validation and interactions", () => {
       'Uploaded "slides.pdf"'
     );
   });
+
+  it("clears upload success notice when the associated document is deleted or fails, without clearing on unrelated deletions", async () => {
+    const doc1 = {
+      id: "doc-1",
+      filename: "slides.pdf",
+      file_type: "pdf" as const,
+      mime_type: "application/pdf",
+      file_size: 100,
+      status: "pending" as const,
+      error_message: null,
+      page_count: null,
+      duration_seconds: null,
+      segment_count: 0,
+      media_url: null,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const doc2 = { ...doc1, id: "doc-2", filename: "slides-v2.pdf" };
+
+    vi.spyOn(docsApi, "uploadDocument")
+      .mockResolvedValueOnce(doc1)
+      .mockResolvedValueOnce(doc2);
+
+    const onUploadComplete = vi.fn();
+    const { rerender } = render(
+      <FileUpload
+        compact
+        documents={[]}
+        deletedDocument={null}
+        onUploadComplete={onUploadComplete}
+      />
+    );
+
+    const file1 = new File(["%PDF-1.4"], "slides.pdf", { type: "application/pdf" });
+    const input = screen.getByLabelText(/Choose document or media file/i);
+    fireEvent.change(input, { target: { files: [file1] } });
+    fireEvent.click(screen.getByRole("button", { name: /Upload File/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent('Uploaded "slides.pdf"');
+    });
+
+    // Deleting an unrelated document must NOT clear doc-1's notice
+    rerender(
+      <FileUpload
+        compact
+        documents={[doc1]}
+        deletedDocument={{ id: "other-doc", nonce: 1 }}
+        onUploadComplete={onUploadComplete}
+      />
+    );
+    expect(screen.getByRole("status")).toHaveTextContent('Uploaded "slides.pdf"');
+
+    // Deleting doc-1 clears the notice immediately
+    rerender(
+      <FileUpload
+        compact
+        documents={[]}
+        deletedDocument={{ id: "doc-1", nonce: 2 }}
+        onUploadComplete={onUploadComplete}
+      />
+    );
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    // Uploading another file with the same or new name displays its own notice
+    const file2 = new File(["%PDF-1.4"], "slides-v2.pdf", { type: "application/pdf" });
+    fireEvent.change(input, { target: { files: [file2] } });
+    fireEvent.click(screen.getByRole("button", { name: /Upload File/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent('Uploaded "slides-v2.pdf"');
+    });
+
+    // If doc-2 transitions to failed, stale "processing started" notice is cleared
+    rerender(
+      <FileUpload
+        compact
+        documents={[{ ...doc2, status: "failed", error_message: "Bad PDF" }]}
+        deletedDocument={{ id: "doc-1", nonce: 2 }}
+        onUploadComplete={onUploadComplete}
+      />
+    );
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("renders Header System Ready status and System Health interactive popover across states", () => {
+    const { rerender } = render(
+      <Header
+        health={{
+          status: "ok",
+          app_name: "Multimodal AI Knowledge Assistant",
+          environment: "development",
+          database: "ok",
+          vector_store: "ok",
+        }}
+        healthLoading={false}
+        healthError={null}
+        documentCount={2}
+        onToggleSidebar={vi.fn()}
+      />
+    );
+
+    const readyText = screen.getByText("System Ready");
+    expect(readyText.parentElement).toHaveClass("whitespace-nowrap");
+    expect(screen.getByText("2 files")).toBeInTheDocument();
+    expect(screen.queryByText(/DB:\s*ok/i)).not.toBeInTheDocument();
+
+    const trigger = screen.getByRole("button", { name: /System Health: Healthy/i });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    const popover = screen.getByRole("region", { name: /System health details/i });
+    expect(popover).toHaveTextContent("Application");
+    expect(popover).toHaveTextContent("Healthy");
+    expect(popover).toHaveTextContent("Database");
+    expect(popover).toHaveTextContent("Connected");
+    expect(popover).toHaveTextContent("Vector Store");
+
+    // Degraded state identifies exact failing dependency
+    rerender(
+      <Header
+        health={{
+          status: "degraded",
+          app_name: "Multimodal AI Knowledge Assistant",
+          environment: "development",
+          database: "error",
+          vector_store: "ok",
+        }}
+        healthLoading={false}
+        healthError={null}
+        documentCount={2}
+        onToggleSidebar={vi.fn()}
+      />
+    );
+    expect(screen.getByText("System Degraded")).toBeInTheDocument();
+    expect(screen.getByText("Disconnected")).toBeInTheDocument();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(screen.getByText(/Affected service: Database/i)).toBeInTheDocument();
+
+    // Offline state sanitizes raw connection strings or stack traces
+    rerender(
+      <Header
+        health={null}
+        healthLoading={false}
+        healthError="postgresql://user:secret@db:5432/prod refused connection"
+        documentCount={2}
+        onToggleSidebar={vi.fn()}
+      />
+    );
+    expect(screen.getByText("Backend Offline")).toBeInTheDocument();
+    expect(screen.getByText("Unreachable")).toBeInTheDocument();
+    expect(screen.queryByText(/postgresql:\/\//i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Backend API is currently unreachable\./i)
+    ).toBeInTheDocument();
+
+    // Escape closes popover cleanly
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(
+      screen.queryByRole("region", { name: /System health details/i })
+    ).not.toBeInTheDocument();
+
+    render(<StatusBadge label="Checking API..." tone="neutral" />);
+    expect(screen.getByText("Checking API...").closest("span.inline-flex")).toHaveClass(
+      "whitespace-nowrap"
+    );
+  });
 });
 
 describe("SummaryPanel and PdfViewerPanel", () => {
@@ -130,11 +302,23 @@ describe("SummaryPanel and PdfViewerPanel", () => {
     await waitFor(() => {
       expect(screen.getByText("Refreshed summary.")).toBeInTheDocument();
     });
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Copy summary/i }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("Refreshed summary.");
+      expect(screen.getByText("Copied")).toBeInTheDocument();
+    });
   });
 
-  it("highlights and scrolls to cited PDF section", () => {
+  it("highlights, scrolls to, and clears cited PDF section", () => {
     const scrollMock = vi.fn();
     Element.prototype.scrollIntoView = scrollMock;
+    const onClear = vi.fn();
 
     const doc: DocumentDetail = {
       id: "pdf-1",
@@ -162,6 +346,7 @@ describe("SummaryPanel and PdfViewerPanel", () => {
           snippet: "ChromaDB vectors",
           nonce: 1,
         }}
+        onClearCitation={onClear}
       />
     );
 
@@ -169,6 +354,41 @@ describe("SummaryPanel and PdfViewerPanel", () => {
       screen.getByText(/Viewing citation from Page 2/i)
     ).toBeInTheDocument();
     expect(scrollMock).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Clear$/i }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Markdown elements safely and blocks XSS/unsafe URLs", () => {
+    expect(sanitizeHref("https://example.com")).toBe("https://example.com");
+    expect(sanitizeHref("javascript:alert(1)")).toBeNull();
+    expect(sanitizeHref("data:text/html,xss")).toBeNull();
+
+    const md = [
+      "# Main Heading",
+      "",
+      "**Bold text** and `inlineCode`",
+      "",
+      "- Bullet one",
+      "",
+      "1. Numbered item",
+      "",
+      "| Skill | Level |",
+      "| --- | --- |",
+      "| Python | High |",
+      "",
+      "[Safe](https://example.com) and [Unsafe](javascript:alert(1))",
+      "",
+      "<script>window.__xss=true</script>",
+    ].join("\n");
+
+    const { container } = render(<MarkdownRenderer content={md} />);
+    expect(screen.getByRole("heading", { name: "Main Heading" })).toBeInTheDocument();
+    expect(screen.getByText("Bold text").tagName).toBe("STRONG");
+    expect(screen.getByText("inlineCode").tagName).toBe("CODE");
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Safe" })).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByRole("link", { name: "Unsafe" })).toBeNull();
+    expect(container.querySelector("script")).toBeNull();
   });
 });
 
@@ -230,8 +450,18 @@ describe("ChatPanel, MediaPlayer, TimestampSearch, and TranscriptPanel", () => {
       expect(screen.getByText("ChromaDB stores vectors.")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Play 00:14/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Play from 00:14/i }));
     expect(onSeek).toHaveBeenCalledWith(14);
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Copy answer/i }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("ChromaDB stores vectors.");
+    });
   });
 
   it("allows stopping an in-flight stream cleanly", async () => {
@@ -256,6 +486,53 @@ describe("ChatPanel, MediaPlayer, TimestampSearch, and TranscriptPanel", () => {
     await waitFor(() => {
       expect(screen.getByText("(Response stopped.)")).toBeInTheDocument();
     });
+  });
+
+  it("displays meaningful safe errors from SSE error events and allows Retry and ConfirmDialog Escape", async () => {
+    vi.spyOn(chatApi, "fetchChatHistory").mockResolvedValueOnce({ items: [] });
+    vi.spyOn(chatApi, "streamChatQuestion")
+      .mockImplementationOnce(async (_docId, _q, handlers) => {
+        handlers.onError("Groq API authentication failed. Please verify GROQ_API_KEY.");
+      })
+      .mockImplementationOnce(async (_docId, _q, handlers) => {
+        handlers.onDone({
+          message_id: "m-retry",
+          answer: "Recovered answer.",
+          citations: [],
+          created_at: "2026-01-01T00:00:05Z",
+        });
+      });
+
+    render(<ChatPanel documentId="pdf-1" fileType="pdf" />);
+    const input = screen.getByLabelText(/Ask a question/i);
+    fireEvent.change(input, { target: { value: "Test error" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Ask$/i }));
+
+    await waitFor(() => {
+      const matches = screen.getAllByText(
+        "Groq API authentication failed. Please verify GROQ_API_KEY."
+      );
+      expect(matches.length).toBe(2);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Retry$/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Recovered answer.")).toBeInTheDocument();
+    });
+
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+    render(
+      <ConfirmDialog
+        open
+        title="Confirm action"
+        description="Proceed?"
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      />
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it("renders MediaPlayer for audio/video, seeks on repeated clicks, and renders TimestampSearch & TranscriptPanel", async () => {

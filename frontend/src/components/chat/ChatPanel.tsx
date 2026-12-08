@@ -7,6 +7,7 @@ import { MessageBubble } from "./MessageBubble";
 interface ChatPanelProps {
   documentId: string;
   fileType: FileType;
+  documentName?: string;
   onSeekTimestamp?: (seconds: number) => void;
   onSelectPage?: (pageNumber: number, snippet: string) => void;
 }
@@ -14,6 +15,7 @@ interface ChatPanelProps {
 export function ChatPanel({
   documentId,
   fileType,
+  documentName,
   onSeekTimestamp,
   onSelectPage,
 }: ChatPanelProps) {
@@ -22,9 +24,11 @@ export function ChatPanel({
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedQuestion, setFailedQuestion] = useState<string | null>(null);
 
   const activeDocRef = useRef(documentId);
   const abortRef = useRef<AbortController | null>(null);
+  const listEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     activeDocRef.current = documentId;
@@ -37,6 +41,7 @@ export function ChatPanel({
     setMessages([]);
     setQuestion("");
     setError(null);
+    setFailedQuestion(null);
     setStreaming(false);
     setLoadingHistory(true);
 
@@ -70,14 +75,20 @@ export function ChatPanel({
     };
   }, [documentId]);
 
+  useEffect(() => {
+    if (listEndRef.current && typeof listEndRef.current.scrollIntoView === "function") {
+      listEndRef.current.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [messages.length, streaming]);
+
   const handleStop = () => {
     abortRef.current?.abort();
     abortRef.current = null;
     setStreaming(false);
   };
 
-  const handleSend = async () => {
-    const trimmed = question.trim();
+  const sendQuestion = async (rawText: string) => {
+    const trimmed = rawText.trim();
     if (!trimmed || streaming) return;
 
     const targetDocId = documentId;
@@ -101,8 +112,11 @@ export function ChatPanel({
     };
 
     setMessages((prev) => [...prev, userMsg, pendingAiMsg]);
-    setQuestion("");
+    if (rawText === question) {
+      setQuestion("");
+    }
     setError(null);
+    setFailedQuestion(null);
     setStreaming(true);
 
     const controller = new AbortController();
@@ -123,6 +137,7 @@ export function ChatPanel({
           },
           onDone: (payload) => {
             if (activeDocRef.current !== targetDocId) return;
+            setFailedQuestion(null);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === aiId
@@ -139,11 +154,13 @@ export function ChatPanel({
           },
           onError: (msg) => {
             if (activeDocRef.current !== targetDocId) return;
-            setError(msg);
+            const safeMsg = msg || "Unable to generate a response.";
+            setError(safeMsg);
+            setFailedQuestion(trimmed);
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === aiId && !m.content
-                  ? { ...m, content: "Unable to generate a response." }
+                  ? { ...m, content: safeMsg }
                   : m
               )
             );
@@ -164,10 +181,11 @@ export function ChatPanel({
       } else {
         const msg = err instanceof Error ? err.message : "Chat request failed.";
         setError(msg);
+        setFailedQuestion(trimmed);
         setMessages((prev) =>
           prev.map((m) =>
             m.id === aiId && !m.content
-              ? { ...m, content: "Error generating response." }
+              ? { ...m, content: msg }
               : m
           )
         );
@@ -185,43 +203,58 @@ export function ChatPanel({
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      void handleSend();
+      void sendQuestion(question);
     }
   };
 
   return (
-    <section className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-      <div className="mb-4 flex items-center justify-between gap-3">
+    <section className="theme-card flex min-w-0 flex-col p-4 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-white">
+          <h2 className="text-base font-semibold text-slate-900">
             Conversational Q&amp;A
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500">
             Answers are grounded strictly in the selected file with citations
           </p>
         </div>
 
-        {streaming && (
-          <button
-            type="button"
-            onClick={handleStop}
-            className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/25"
-          >
-            Stop
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          <span className="sr-only" aria-live="polite">
+            {streaming ? "Assistant is generating a response" : ""}
+          </span>
+          {streaming && (
+            <button
+              type="button"
+              onClick={handleStop}
+              className="min-h-[34px] rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100"
+            >
+              Stop
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="mb-4 max-h-96 min-h-[220px] flex-1 space-y-3 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+      <div className="theme-inset theme-scroll mb-4 max-h-[30rem] min-h-[240px] flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
         {loadingHistory && (
-          <p className="text-xs text-slate-400">Loading conversation history...</p>
+          <div className="space-y-3" aria-label="Loading conversation history">
+            <div className="h-12 w-2/3 animate-pulse rounded-xl bg-slate-200" />
+            <div className="ml-auto h-10 w-1/2 animate-pulse rounded-xl bg-blue-100" />
+          </div>
         )}
 
         {!loadingHistory && messages.length === 0 && (
-          <p className="text-sm text-slate-400">
-            Ask a question about this{" "}
-            {fileType === "pdf" ? "document" : "recording"} to begin.
-          </p>
+          <div className="flex h-44 flex-col items-center justify-center px-4 text-center">
+            <p className="text-sm font-medium text-slate-700">
+              No messages yet
+            </p>
+            <p className="mt-1 max-w-sm text-xs text-slate-500">
+              Ask a question about this{" "}
+              {fileType === "pdf"
+                ? "document to receive Markdown answers with page citations."
+                : "recording to receive Markdown answers with clickable timestamps."}
+            </p>
+          </div>
         )}
 
         {messages.map((msg, index) => (
@@ -229,23 +262,34 @@ export function ChatPanel({
             key={msg.id}
             message={msg}
             fileType={fileType}
+            documentName={documentName}
             isStreaming={streaming && index === messages.length - 1}
             onSeekTimestamp={onSeekTimestamp}
             onSelectPage={onSelectPage}
           />
         ))}
+        <div ref={listEndRef} />
       </div>
 
       {error && (
         <div
           role="alert"
-          className="mb-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+          className="theme-alert-error mb-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
         >
-          {error}
+          <span className="min-w-0 flex-1">{error}</span>
+          {failedQuestion && !streaming && (
+            <button
+              type="button"
+              onClick={() => void sendQuestion(failedQuestion)}
+              className="shrink-0 rounded-md bg-rose-100 px-2.5 py-1 font-medium text-rose-900 transition hover:bg-rose-200"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
-      <div className="flex gap-2.5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:gap-2.5">
         <input
           type="text"
           value={question}
@@ -253,13 +297,13 @@ export function ChatPanel({
           onKeyDown={handleKeyDown}
           placeholder="Ask a question about this content..."
           aria-label="Ask a question"
-          className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+          className="theme-input min-h-[42px] min-w-0 flex-1 px-3.5 py-2.5 text-sm"
         />
         <button
           type="button"
           disabled={streaming || !question.trim()}
-          onClick={() => void handleSend()}
-          className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+          onClick={() => void sendQuestion(question)}
+          className="theme-btn-primary min-h-[42px] rounded-xl px-5 py-2.5 text-sm"
         >
           {streaming ? "Streaming..." : "Ask"}
         </button>

@@ -18,9 +18,11 @@ def test_settings_defaults_and_directories(monkeypatch):
 
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("CORS_ORIGINS", "*, https://app.example.com")
+    monkeypatch.setenv("GROQ_API_KEY", "  gsk-trimmed-key  ")
     clear_settings_cache()
     prod_settings = get_settings()
     assert prod_settings.cors_origin_list == ["https://app.example.com"]
+    assert prod_settings.groq_api_key == "gsk-trimmed-key"
 
 
 def test_configure_logging():

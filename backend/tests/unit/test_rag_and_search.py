@@ -79,6 +79,25 @@ def test_get_llm_config_and_citations(monkeypatch):
     llm = rag_service.get_llm(get_settings())
     assert llm.kind == "groq"
 
+    # Categorized LLM and retrieval error mapping (never leaks secrets)
+    assert rag_service.classify_llm_error(rag_service.MissingApiKeyError("GROQ_API_KEY is not configured."))[0] == 503
+    assert rag_service.classify_llm_error(vector_service.VectorRetrievalError("chroma fail"))[0] == 503
+
+    auth_err = type("AuthenticationError", (Exception,), {"status_code": 401})("invalid api key gsk-secret")
+    code, msg = rag_service.classify_llm_error(auth_err)
+    assert code == 502 and "authentication" in msg.lower() and "gsk-secret" not in msg
+
+    rate_err = type("RateLimitError", (Exception,), {"status_code": 429})("rate limit exceeded")
+    assert rag_service.classify_llm_error(rate_err)[0] == 429
+
+    model_err = type("NotFoundError", (Exception,), {"status_code": 404})("model not found")
+    code_m, msg_m = rag_service.classify_llm_error(model_err)
+    assert code_m == 502 and "model" in msg_m.lower()
+
+    assert rag_service.classify_llm_error(TimeoutError("request timed out"))[0] == 504
+    code_g, msg_g = rag_service.classify_llm_error(Exception("secret_token_xyz trace"))
+    assert code_g == 502 and "secret_token_xyz" not in msg_g
+
     pdf_chunks = [
         vector_service.RetrievedChunk("Page 2 snippet", {"page_number": 2}, 0.9),
         vector_service.RetrievedChunk("Page 2 dup", {"page_number": 2}, 0.8),
@@ -194,11 +213,11 @@ def test_rag_chat_history_empty_context_streaming_and_summary():
                 db,
                 vid_doc,
                 "Fail?",
-                llm=FakeLLM(raise_on_stream=RuntimeError("Groq timeout")),
+                llm=FakeLLM(raise_on_stream=TimeoutError("Groq timeout")),
                 embedder=embedder,
             )
         )
-        assert "Groq timeout" in provider_err_events[-1]
+        assert "network or timeout error" in provider_err_events[-1]
         assert db.query(ChatMessage).filter(ChatMessage.document_id == vid_doc.id).count() == before_count
 
         # Disconnect aborts cleanly without persisting

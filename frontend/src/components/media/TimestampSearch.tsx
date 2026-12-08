@@ -79,17 +79,17 @@ export function TimestampSearch({
   };
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+    <section className="theme-card min-w-0 p-4 sm:p-5">
       <div className="mb-3">
-        <h2 className="text-base font-semibold text-white">
+        <h2 className="text-base font-semibold text-slate-900">
           Topic Timestamp Search
         </h2>
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-slate-500">
           Find specific topics in the recording and jump directly to them
         </p>
       </div>
 
-      <div className="flex gap-2.5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:gap-2.5">
         <input
           type="text"
           value={topic}
@@ -97,13 +97,13 @@ export function TimestampSearch({
           onKeyDown={handleKeyDown}
           placeholder="Search a topic or phrase..."
           aria-label="Search topic in media"
-          className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+          className="theme-input min-w-0 flex-1 px-3.5 py-2.5 text-sm"
         />
         <button
           type="button"
           disabled={loading || !topic.trim()}
           onClick={() => void handleSearch()}
-          className="rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="theme-btn-primary rounded-xl px-4 py-2.5 text-sm"
         >
           {loading ? "Searching..." : "Search"}
         </button>
@@ -112,40 +112,40 @@ export function TimestampSearch({
       {error && (
         <div
           role="alert"
-          className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+          className="theme-alert-error mt-3 px-3 py-2 text-xs"
         >
           {error}
         </div>
       )}
 
       {searched && !loading && !error && results.length === 0 && (
-        <p className="mt-4 text-sm text-slate-400">
+        <p className="mt-4 text-sm text-slate-500">
           No matching timestamps found for &ldquo;{topic}&rdquo;.
         </p>
       )}
 
       {results.length > 0 && (
-        <div className="mt-4 max-h-72 space-y-2.5 overflow-y-auto">
+        <div className="theme-scroll mt-4 max-h-72 space-y-2.5 overflow-y-auto">
           {results.map((match, idx) => (
             <div
               key={`${match.start_time}-${idx}`}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5"
+              className="theme-inset flex flex-wrap items-center justify-between gap-3 p-3.5"
             >
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 text-xs text-slate-400">
-                  <span className="font-mono font-medium text-emerald-300">
+                <div className="flex items-center gap-2 text-xs text-slate-500">
+                  <span className="font-mono font-medium text-blue-700">
                     {formatClock(match.start_time)} –{" "}
                     {formatClock(match.end_time)}
                   </span>
                   <span>· Score {match.score.toFixed(2)}</span>
                 </div>
-                <p className="mt-1 text-sm text-slate-200">{match.text}</p>
+                <p className="mt-1 text-sm text-slate-700">{match.text}</p>
               </div>
 
               <button
                 type="button"
                 onClick={() => onSeekTimestamp(match.start_time)}
-                className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500"
+                className="theme-btn-soft px-3.5 py-1.5 text-xs"
               >
                 Play
               </button>

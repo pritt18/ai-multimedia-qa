@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 
 import { uploadDocument } from "../../api/documents";
 import type { DocumentItem } from "../../types/api";
@@ -16,9 +16,16 @@ const EXTENSION_MIME_MAP: Record<string, string[]> = {
 
 const MAX_SIZE_MB = Number(import.meta.env.VITE_MAX_FILE_SIZE_MB || 100);
 
+export interface DeletedDocumentSignal {
+  id: string;
+  nonce: number;
+}
+
 interface FileUploadProps {
   onUploadComplete: (doc: DocumentItem) => void;
   compact?: boolean;
+  documents?: DocumentItem[];
+  deletedDocument?: DeletedDocumentSignal | null;
 }
 
 export function validateSelectedFile(file: File): string | null {
@@ -47,44 +54,95 @@ export function validateSelectedFile(file: File): string | null {
   return null;
 }
 
-export function FileUpload({ onUploadComplete, compact = false }: FileUploadProps) {
+export function FileUpload({
+  onUploadComplete,
+  compact = false,
+  documents,
+  deletedDocument,
+}: FileUploadProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const uploadSeqRef = useRef(0);
+  const seenNoticeDocRef = useRef(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [lastFailedFile, setLastFailedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [successText, setSuccessText] = useState<string | null>(null);
+  const [successNotice, setSuccessNotice] = useState<{
+    documentId: string;
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!successNotice) {
+      seenNoticeDocRef.current = false;
+      return;
+    }
+
+    if (deletedDocument && deletedDocument.id === successNotice.documentId) {
+      setSuccessNotice(null);
+      return;
+    }
+
+    if (!documents) return;
+
+    const matchingDoc = documents.find(
+      (doc) => doc.id === successNotice.documentId
+    );
+    if (matchingDoc) {
+      seenNoticeDocRef.current = true;
+      if (matchingDoc.status === "failed") {
+        setSuccessNotice(null);
+      }
+    } else if (seenNoticeDocRef.current) {
+      setSuccessNotice(null);
+    }
+  }, [deletedDocument, documents, successNotice]);
 
   const performUpload = async (fileToSend: File) => {
     const validationError = validateSelectedFile(fileToSend);
     if (validationError) {
       setError(validationError);
-      setSuccessText(null);
+      seenNoticeDocRef.current = false;
+      setSuccessNotice(null);
       return;
     }
 
+    const seq = ++uploadSeqRef.current;
+    seenNoticeDocRef.current = false;
     setUploading(true);
     setProgress(0);
     setError(null);
-    setSuccessText(null);
+    setSuccessNotice(null);
 
     try {
-      const created = await uploadDocument(fileToSend, setProgress);
+      const created = await uploadDocument(fileToSend, (pct) => {
+        if (uploadSeqRef.current === seq) {
+          setProgress(pct);
+        }
+      });
+      onUploadComplete(created);
+      if (uploadSeqRef.current !== seq) return;
       setSelectedFile(null);
       setLastFailedFile(null);
-      setSuccessText(`Uploaded "${created.filename}" — processing started.`);
+      seenNoticeDocRef.current = false;
+      setSuccessNotice({
+        documentId: created.id,
+        text: `Uploaded "${created.filename}" — processing started.`,
+      });
       if (inputRef.current) {
         inputRef.current.value = "";
       }
-      onUploadComplete(created);
     } catch (err: unknown) {
+      if (uploadSeqRef.current !== seq) return;
       const message = err instanceof Error ? err.message : "Upload failed.";
       setError(message);
       setLastFailedFile(fileToSend);
     } finally {
-      setUploading(false);
+      if (uploadSeqRef.current === seq) {
+        setUploading(false);
+      }
     }
   };
 
@@ -92,7 +150,8 @@ export function FileUpload({ onUploadComplete, compact = false }: FileUploadProp
     const file = e.target.files?.[0] ?? null;
     setSelectedFile(file);
     setLastFailedFile(null);
-    setSuccessText(null);
+    seenNoticeDocRef.current = false;
+    setSuccessNotice(null);
     if (file) {
       const err = validateSelectedFile(file);
       setError(err);
@@ -108,6 +167,8 @@ export function FileUpload({ onUploadComplete, compact = false }: FileUploadProp
     if (!file) return;
     setSelectedFile(file);
     setLastFailedFile(null);
+    seenNoticeDocRef.current = false;
+    setSuccessNotice(null);
     const err = validateSelectedFile(file);
     setError(err);
     if (!err && !uploading) {
@@ -128,8 +189,8 @@ export function FileUpload({ onUploadComplete, compact = false }: FileUploadProp
           compact ? "p-4" : "p-6"
         } ${
           isDragging
-            ? "border-indigo-400 bg-indigo-500/10"
-            : "border-slate-700 bg-slate-900/60 hover:border-slate-600"
+            ? "border-blue-500 bg-blue-100/70"
+            : "border-blue-200 bg-blue-50/70 hover:border-blue-300 hover:bg-blue-50"
         }`}
       >
         <input
@@ -143,17 +204,17 @@ export function FileUpload({ onUploadComplete, compact = false }: FileUploadProp
         />
 
         <div className="flex flex-col items-center text-center">
-          <p className="text-sm font-medium text-slate-200">
+          <p className="text-sm font-medium text-slate-900">
             Drop a PDF, audio, or video file here
           </p>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-slate-600">
             Supports PDF, MP3, WAV, M4A, MP4, WEBM up to {MAX_SIZE_MB} MB
           </p>
 
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             <label
               htmlFor={compact ? "file-upload-sidebar" : "file-upload-main"}
-              className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              className="theme-btn-secondary cursor-pointer px-3.5 py-1.5 text-xs shadow-sm"
             >
               Browse Files
             </label>
@@ -163,7 +224,7 @@ export function FileUpload({ onUploadComplete, compact = false }: FileUploadProp
                 type="button"
                 disabled={uploading}
                 onClick={() => void performUpload(selectedFile)}
-                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                className="theme-btn-primary px-4 py-1.5 text-xs"
               >
                 {uploading ? `Uploading ${progress}%` : "Upload File"}
               </button>
@@ -171,8 +232,8 @@ export function FileUpload({ onUploadComplete, compact = false }: FileUploadProp
           </div>
 
           {selectedFile && (
-            <p className="mt-2 truncate text-xs text-slate-300">
-              Selected: <span className="font-medium">{selectedFile.name}</span>{" "}
+            <p className="mt-2 max-w-full truncate text-xs text-slate-700">
+              Selected: <span className="font-medium text-slate-900">{selectedFile.name}</span>{" "}
               ({formatFileSize(selectedFile.size)})
             </p>
           )}
@@ -181,17 +242,17 @@ export function FileUpload({ onUploadComplete, compact = false }: FileUploadProp
 
       {uploading && (
         <div className="space-y-1">
-          <div className="flex justify-between text-xs text-slate-400">
+          <div className="flex justify-between text-xs text-slate-600">
             <span>Uploading file...</span>
             <span>{progress}%</span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
             <div
               role="progressbar"
               aria-valuenow={progress}
               aria-valuemin={0}
               aria-valuemax={100}
-              className="h-full bg-indigo-500 transition-all duration-150"
+              className="h-full bg-blue-600 transition-all duration-150"
               style={{ width: `${progress}%` }}
             />
           </div>
@@ -201,14 +262,14 @@ export function FileUpload({ onUploadComplete, compact = false }: FileUploadProp
       {error && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+          className="theme-alert-error flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
         >
           <span>{error}</span>
           {lastFailedFile && !uploading && (
             <button
               type="button"
               onClick={() => void performUpload(lastFailedFile)}
-              className="rounded bg-rose-500/20 px-2.5 py-1 font-medium text-rose-200 hover:bg-rose-500/30"
+              className="rounded-md bg-rose-100 px-2.5 py-1 font-medium text-rose-900 transition hover:bg-rose-200"
             >
               Retry Upload
             </button>
@@ -216,12 +277,12 @@ export function FileUpload({ onUploadComplete, compact = false }: FileUploadProp
         </div>
       )}
 
-      {successText && !error && (
+      {successNotice && !error && (
         <p
           role="status"
-          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
+          className="theme-alert-success px-3 py-2 text-xs"
         >
-          {successText}
+          {successNotice.text}
         </p>
       )}
     </div>

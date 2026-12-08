@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.core.logging import get_logger
 from app.db.models import ChatMessage, Document, Summary
-from app.services.vector_service import Embedder, RetrievedChunk, query_document_chunks
+from app.services.vector_service import (
+    Embedder,
+    RetrievedChunk,
+    VectorRetrievalError,
+    query_document_chunks,
+)
 
 logger = get_logger(__name__)
 
@@ -29,6 +34,72 @@ class LLMClient(Protocol):
     def stream(self, messages: list[BaseMessage]) -> Iterator[Any]: ...
 
 
+class MissingApiKeyError(RuntimeError):
+    """Raised when the configured LLM API key is missing."""
+
+
+def classify_llm_error(exc: Exception) -> tuple[int, str]:
+    if isinstance(exc, MissingApiKeyError):
+        return 503, "GROQ_API_KEY is not configured."
+
+    if isinstance(exc, VectorRetrievalError):
+        return 503, "Unable to retrieve document context from the vector store."
+
+    status_code = getattr(exc, "status_code", None)
+    exc_name = type(exc).__name__
+    msg_lower = str(exc).lower()
+
+    if (
+        status_code in {401, 403}
+        or "AuthenticationError" in exc_name
+        or "PermissionDeniedError" in exc_name
+        or "invalid api key" in msg_lower
+        or "invalid_api_key" in msg_lower
+        or "unauthorized" in msg_lower
+    ):
+        return 502, "Groq API authentication failed. Please verify GROQ_API_KEY."
+
+    if (
+        status_code == 429
+        or "RateLimitError" in exc_name
+        or "rate limit" in msg_lower
+        or "rate_limit" in msg_lower
+    ):
+        return 429, "Groq API rate limit reached. Please wait a moment and try again."
+
+    if (
+        status_code == 404
+        or "NotFoundError" in exc_name
+        or (
+            "model" in msg_lower
+            and (
+                "not found" in msg_lower
+                or "does not exist" in msg_lower
+                or "decommissioned" in msg_lower
+            )
+        )
+    ):
+        return 502, "Configured Groq model is unavailable. Please check GROQ_MODEL."
+
+    if (
+        isinstance(exc, (TimeoutError, ConnectionError))
+        or "Timeout" in exc_name
+        or "ConnectError" in exc_name
+        or "APIConnectionError" in exc_name
+        or "APITimeoutError" in exc_name
+        or "timed out" in msg_lower
+        or "connection error" in msg_lower
+    ):
+        return 504, "Unable to reach the Groq API due to a network or timeout error."
+
+    if isinstance(exc, ValueError):
+        if "no extracted text" in msg_lower:
+            return 400, "Document has no extracted text to summarize."
+        return 502, "AI provider returned an empty or malformed response."
+
+    return 502, "AI provider could not complete the request. Please try again."
+
+
 _llm_lock = threading.Lock()
 _llm_instance: Optional[LLMClient] = None
 _llm_key: Optional[tuple[str, str]] = None
@@ -37,8 +108,8 @@ _llm_key: Optional[tuple[str, str]] = None
 def get_llm(settings: Optional[Settings] = None) -> LLMClient:
     global _llm_instance, _llm_key
     cfg = settings or get_settings()
-    if not cfg.groq_api_key:
-        raise RuntimeError("GROQ_API_KEY is not configured.")
+    if not cfg.groq_api_key.strip():
+        raise MissingApiKeyError("GROQ_API_KEY is not configured.")
 
     key = (cfg.groq_api_key, cfg.groq_model)
     if _llm_instance is None or _llm_key != key:
@@ -315,11 +386,7 @@ def stream_question(
     except Exception as exc:
         logger.exception("Streaming error for document %s: %s", doc.id, exc)
         db.rollback()
-        safe_detail = (
-            str(exc)
-            if isinstance(exc, (RuntimeError, ValueError))
-            else "AI provider failed while streaming response."
-        )
+        _, safe_detail = classify_llm_error(exc)
         yield format_sse_event("error", {"detail": safe_detail})
 
 

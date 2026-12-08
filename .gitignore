@@ -1,7 +1,12 @@
 venv/
-node_modules/
+.venv/
 __pycache__/
+*.pyc
 .env
+.env.*
+!.env.example
+*.db
+*.sqlite*
 uploads/
 vectors/
 chroma_data/
@@ -12,5 +17,5 @@ coverage/
 htmlcov/
 .pytest_cache/
 .coverage
-*.pyc
 desktop.ini
+node_modules/

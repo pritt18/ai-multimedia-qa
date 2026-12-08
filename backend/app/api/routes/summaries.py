@@ -8,7 +8,7 @@ from app.core.logging import get_logger
 from app.db.models import Document
 from app.db.session import get_db
 from app.schemas.summary import SummaryRequest, SummaryResponse
-from app.services.rag_service import generate_summary
+from app.services.rag_service import classify_llm_error, generate_summary
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/documents", tags=["summaries"])
@@ -42,16 +42,12 @@ def summarize_document(
         summary = generate_summary(
             db, doc, refresh=payload.refresh, settings=settings
         )
-    except RuntimeError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
     except Exception as exc:
         logger.exception("Summary generation failed for document %s: %s", document_id, exc)
+        status_code, detail = classify_llm_error(exc)
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="AI provider failed to generate summary.",
+            status_code=status_code,
+            detail=detail,
         ) from exc
 
     return SummaryResponse.model_validate(summary)

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { generateSummary } from "../../api/summary";
 import type { SummaryResponse } from "../../types/api";
+import { CopyButton } from "../common/CopyButton";
+import { MarkdownRenderer } from "../common/MarkdownRenderer";
 import { StatusBadge } from "../common/StatusBadge";
 
 interface SummaryPanelProps {
@@ -64,16 +66,16 @@ export function SummaryPanel({ documentId }: SummaryPanelProps) {
   };
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+    <section className="theme-card min-w-0 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-white">AI Summary</h2>
-          <p className="text-xs text-slate-400">
+          <h2 className="text-base font-semibold text-slate-900">AI Summary</h2>
+          <p className="text-xs text-slate-500">
             Synthesized from the full document or transcript
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {summary && sourceLabel && (
             <StatusBadge
               label={sourceLabel === "fresh" ? "Regenerated" : "Loaded"}
@@ -81,11 +83,18 @@ export function SummaryPanel({ documentId }: SummaryPanelProps) {
             />
           )}
 
+          {summary && !loading && (
+            <CopyButton
+              text={summary.content}
+              ariaLabel="Copy summary"
+            />
+          )}
+
           <button
             type="button"
             disabled={loading}
             onClick={() => void handleGenerate(Boolean(summary))}
-            className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="theme-btn-soft min-h-[34px] px-3.5 py-2 text-xs"
           >
             {loading
               ? "Summarizing..."
@@ -97,28 +106,31 @@ export function SummaryPanel({ documentId }: SummaryPanelProps) {
       </div>
 
       {loading && (
-        <div className="mt-4 space-y-2" aria-label="Loading summary">
-          <div className="h-4 w-3/4 animate-pulse rounded bg-slate-800" />
-          <div className="h-4 w-full animate-pulse rounded bg-slate-800" />
-          <div className="h-4 w-5/6 animate-pulse rounded bg-slate-800" />
+        <div
+          className="theme-inset mt-4 space-y-2.5 p-4"
+          aria-label="Loading summary"
+          aria-live="polite"
+        >
+          <div className="h-4 w-2/3 animate-pulse rounded bg-slate-200" />
+          <div className="h-4 w-full animate-pulse rounded bg-slate-200" />
+          <div className="h-4 w-5/6 animate-pulse rounded bg-slate-200" />
+          <div className="h-4 w-3/4 animate-pulse rounded bg-slate-200" />
         </div>
       )}
 
       {error && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300"
+          className="theme-alert-error mt-4 px-3.5 py-2.5 text-xs"
         >
           {error}
         </div>
       )}
 
       {!loading && summary && (
-        <div className="mt-4 max-h-80 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-          <p className="whitespace-pre-line text-sm leading-relaxed text-slate-200">
-            {summary.content}
-          </p>
-          <p className="mt-3 text-[11px] text-slate-500">
+        <div className="theme-inset theme-scroll mt-4 max-h-96 overflow-y-auto p-4">
+          <MarkdownRenderer content={summary.content} />
+          <p className="mt-4 border-t border-slate-200 pt-2.5 text-[11px] text-slate-500">
             Model: {summary.model_name} · Updated{" "}
             {new Date(summary.updated_at).toLocaleString()}
           </p>
@@ -126,8 +138,8 @@ export function SummaryPanel({ documentId }: SummaryPanelProps) {
       )}
 
       {!loading && !summary && !error && (
-        <p className="mt-4 text-sm text-slate-400">
-          Generate a structured overview covering the key topics and takeaways.
+        <p className="mt-4 text-sm text-slate-500">
+          Generate a structured overview covering the main topics and key takeaways.
         </p>
       )}
     </section>

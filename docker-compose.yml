@@ -26,19 +26,14 @@ services:
     env_file:
       - path: ./backend/.env
         required: false
+      - path: ./.env
+        required: false
     environment:
       ENVIRONMENT: development
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-multimodal_assistant}
       CHROMA_PERSIST_DIR: /app/chroma_data
       UPLOAD_DIR: /app/uploads
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-      GROQ_MODEL: ${GROQ_MODEL:-llama-3.1-8b-instant}
-      WHISPER_MODE: ${WHISPER_MODE:-local}
-      WHISPER_MODEL: ${WHISPER_MODEL:-base}
-      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     volumes:
       - uploads_data:/app/uploads
       - chroma_data:/app/chroma_data

@@ -1,5 +1,5 @@
 import type { HealthResponse } from "../../types/api";
-import { StatusBadge } from "../common/StatusBadge";
+import { SystemHealthIndicator } from "./SystemHealthIndicator";
 
 interface HeaderProps {
   health: HealthResponse | null;
@@ -16,29 +16,31 @@ export function Header({
   documentCount = 0,
   onToggleSidebar,
 }: HeaderProps) {
-  const renderStatus = () => {
+  const renderReadyLabel = () => {
     if (healthLoading) {
-      return <StatusBadge label="Checking API..." tone="neutral" />;
+      return { text: "Checking API...", dot: "bg-slate-400", color: "text-slate-600" };
     }
     if (healthError || !health) {
-      return <StatusBadge label="Backend Offline" tone="error" />;
+      return { text: "Backend Offline", dot: "bg-rose-500", color: "text-rose-700" };
     }
     if (health.status === "ok") {
-      return <StatusBadge label="System Ready" tone="ok" />;
+      return { text: "System Ready", dot: "bg-emerald-500", color: "text-slate-700" };
     }
-    return <StatusBadge label="System Degraded" tone="warn" />;
+    return { text: "System Degraded", dot: "bg-amber-500", color: "text-amber-800" };
   };
 
+  const readyLabel = renderReadyLabel();
+
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-        <div className="flex items-center gap-3">
+    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-2.5 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           {onToggleSidebar && (
             <button
               type="button"
               onClick={onToggleSidebar}
               aria-label="Toggle library sidebar"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800 lg:hidden"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 sm:h-9 sm:w-9 lg:hidden"
             >
               <svg
                 className="h-4 w-4"
@@ -56,7 +58,7 @@ export function Header({
             </button>
           )}
 
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-400 ring-1 ring-indigo-500/30">
+          <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-600 sm:flex">
             <svg
               className="h-5 w-5"
               viewBox="0 0 24 24"
@@ -72,26 +74,36 @@ export function Header({
             </svg>
           </div>
 
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-white sm:text-lg">
+          <div className="min-w-0">
+            <h1 className="text-[13px] font-semibold leading-tight tracking-tight text-slate-900 sm:text-lg">
               Multimodal AI Knowledge Assistant
             </h1>
-            <p className="hidden text-xs text-slate-400 sm:block">
+            <p className="hidden text-xs text-slate-500 sm:block">
               PDF documents, audio, and video Q&amp;A with grounded citations
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="hidden rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-xs text-slate-300 sm:inline-flex">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          <span className="inline-flex shrink-0 whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600 sm:px-2.5 sm:text-xs">
             {documentCount} {documentCount === 1 ? "file" : "files"}
           </span>
-          {renderStatus()}
-          {health && (
-            <span className="hidden text-xs text-slate-400 md:inline">
-              DB: {health.database} · Vector: {health.vector_store}
-            </span>
-          )}
+
+          <span
+            className={`hidden shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium sm:inline-flex ${readyLabel.color}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${readyLabel.dot}`}
+            />
+            <span>{readyLabel.text}</span>
+          </span>
+
+          <SystemHealthIndicator
+            health={health}
+            healthLoading={healthLoading}
+            healthError={healthError}
+          />
         </div>
       </div>
     </header>

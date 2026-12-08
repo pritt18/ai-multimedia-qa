@@ -12,11 +12,13 @@ export interface PdfCitationTarget {
 interface PdfViewerPanelProps {
   document: DocumentDetail;
   citationTarget: PdfCitationTarget | null;
+  onClearCitation?: () => void;
 }
 
 export function PdfViewerPanel({
   document,
   citationTarget,
+  onClearCitation,
 }: PdfViewerPanelProps) {
   const sectionRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
@@ -54,32 +56,43 @@ export function PdfViewerPanel({
   }, [highlightedIndex, citationTarget]);
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+    <section className="theme-card min-w-0 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold text-white">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-slate-900">
             Extracted Document Text
           </h2>
-          <p className="text-xs text-slate-400">
-            {document.page_count ?? 0}{" "}
+          <p className="truncate text-xs text-slate-500" title={document.filename}>
+            {document.filename} · {document.page_count ?? 0}{" "}
             {document.page_count === 1 ? "page" : "pages"} ·{" "}
             {formatFileSize(document.file_size)}
           </p>
         </div>
 
         {citationTarget && (
-          <span className="rounded-lg border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-1 text-xs font-medium text-indigo-300">
-            Viewing citation from Page {citationTarget.pageNumber}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">
+              Viewing citation from Page {citationTarget.pageNumber}
+            </span>
+            {onClearCitation && (
+              <button
+                type="button"
+                onClick={onClearCitation}
+                className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                Clear
+              </button>
+            )}
+          </div>
         )}
       </div>
 
       {paragraphs.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-400">
+        <p className="mt-4 text-sm text-slate-500">
           No extracted text is available for this document.
         </p>
       ) : (
-        <div className="mt-4 max-h-80 space-y-3 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+        <div className="theme-inset theme-scroll mt-4 max-h-80 space-y-3 overflow-y-auto p-4">
           {paragraphs.map((paragraph, idx) => {
             const isHighlighted = idx === highlightedIndex;
             return (
@@ -90,14 +103,20 @@ export function PdfViewerPanel({
                 }}
                 className={`rounded-lg p-3 text-sm leading-relaxed transition ${
                   isHighlighted
-                    ? "border border-indigo-500/50 bg-indigo-500/15 text-white"
-                    : "text-slate-300"
+                    ? "border border-blue-300 bg-blue-50 text-slate-900 ring-1 ring-blue-200"
+                    : "bg-white text-slate-700"
                 }`}
               >
-                <span className="mr-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <span
+                  className={`mr-2 text-[11px] font-semibold uppercase tracking-wide ${
+                    isHighlighted ? "text-blue-700" : "text-slate-500"
+                  }`}
+                >
                   Section {idx + 1}
                 </span>
-                <p className="mt-1 whitespace-pre-line">{paragraph}</p>
+                <p className="mt-1 whitespace-pre-line break-words">
+                  {paragraph}
+                </p>
               </div>
             );
           })}

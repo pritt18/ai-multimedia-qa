@@ -100,11 +100,14 @@ describe("App full workspace workflows", () => {
       type: "application/pdf",
     });
     const inputs = screen.getAllByLabelText(/Choose document or media file/i);
-    fireEvent.change(inputs[inputs.length - 1], { target: { files: [file] } });
+    fireEvent.change(inputs[0], { target: { files: [file] } });
     fireEvent.click(screen.getByRole("button", { name: /Upload File/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Processing/i)).toBeInTheDocument();
+      expect(screen.getByText(/Processing “report\.pdf”/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Uploaded "report\.pdf" — processing started\./i)
+      ).toBeInTheDocument();
     });
 
     await waitFor(
@@ -114,16 +117,29 @@ describe("App full workspace workflows", () => {
       { timeout: 3500 }
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: /^Page 2$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Jump to Page 2$/i }));
     expect(
       screen.getByText(/Viewing citation from Page 2/i)
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Delete File/i }));
+    // Open delete confirmation dialog, cancel first, then confirm deletion
+    fireEvent.click(screen.getByRole("button", { name: /^Delete File$/i }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Delete File$/i }));
+    const dialog = screen.getByRole("dialog");
+    const confirmBtn = dialog.querySelectorAll("button")[1];
+    fireEvent.click(confirmBtn);
+
     await waitFor(() => {
       expect(
         screen.getByText(/Select or upload a file to get started/i)
       ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Uploaded "report\.pdf"/i)
+      ).not.toBeInTheDocument();
     });
   });
 

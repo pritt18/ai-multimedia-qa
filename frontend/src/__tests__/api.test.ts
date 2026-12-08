@@ -47,6 +47,18 @@ describe("API modules", () => {
           new Response(JSON.stringify({ detail: "DB down" }), { status: 503 })
         )
         .mockResolvedValueOnce(new Response("Gateway Error", { status: 502 }))
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              status: "degraded",
+              app_name: "Multimodal AI Knowledge Assistant",
+              environment: "development",
+              database: "error",
+              vector_store: "ok",
+            }),
+            { status: 503 }
+          )
+        )
     );
 
     expect((await fetchHealth()).status).toBe("ok");
@@ -56,6 +68,10 @@ describe("API modules", () => {
       message: "DB down",
     });
     await expect(apiFetch("/api/documents")).rejects.toBeInstanceOf(ApiError);
+    const degraded = await fetchHealth();
+    expect(degraded.status).toBe("degraded");
+    expect(degraded.database).toBe("error");
+    expect(degraded.vector_store).toBe("ok");
   });
 
   it("resolves media URLs and calls document, summary, chat, and timestamp endpoints", async () => {

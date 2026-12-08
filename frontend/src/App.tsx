@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchHealth } from "./api/client";
 import { deleteDocument, getDocument, listDocuments } from "./api/documents";
 import { ChatPanel } from "./components/chat/ChatPanel";
+import { ConfirmDialog } from "./components/common/ConfirmDialog";
 import { EmptyState } from "./components/common/EmptyState";
 import { StatusBadge, toneForDocumentStatus } from "./components/common/StatusBadge";
 import { DocumentSidebar } from "./components/layout/DocumentSidebar";
@@ -15,7 +16,10 @@ import {
   type PdfCitationTarget,
 } from "./components/pdf/PdfViewerPanel";
 import { SummaryPanel } from "./components/summary/SummaryPanel";
-import { FileUpload } from "./components/upload/FileUpload";
+import {
+  FileUpload,
+  type DeletedDocumentSignal,
+} from "./components/upload/FileUpload";
 import { useDocumentPolling } from "./hooks/useDocumentPolling";
 import { useMediaSeek } from "./hooks/useMediaSeek";
 import type {
@@ -38,6 +42,11 @@ export function App() {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingDeleteDoc, setPendingDeleteDoc] = useState<DocumentItem | null>(
+    null
+  );
+  const [deletedNoticeTarget, setDeletedNoticeTarget] =
+    useState<DeletedDocumentSignal | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [citationTarget, setCitationTarget] = useState<PdfCitationTarget | null>(
@@ -183,19 +192,35 @@ export function App() {
     setSelectedId(doc.id);
   };
 
-  const handleDeleteDocument = async (documentId: string) => {
-    setDeletingId(documentId);
+  const requestDeleteDocument = (documentId: string) => {
+    const doc = documents.find((d) => d.id === documentId);
+    if (doc) {
+      setPendingDeleteDoc(doc);
+    }
+  };
+
+  const confirmDeleteDocument = async () => {
+    if (!pendingDeleteDoc) return;
+    const targetId = pendingDeleteDoc.id;
+    setDeletingId(targetId);
+
     try {
-      await deleteDocument(documentId);
-      setDocuments((prev) => prev.filter((d) => d.id !== documentId));
-      if (activeSelectedIdRef.current === documentId) {
+      await deleteDocument(targetId);
+      setDocuments((prev) => prev.filter((d) => d.id !== targetId));
+      setDeletedNoticeTarget({
+        id: targetId,
+        nonce: Date.now() + Math.random(),
+      });
+      if (activeSelectedIdRef.current === targetId) {
         setSelectedId(null);
         setSelectedDetail(null);
       }
+      setPendingDeleteDoc(null);
     } catch (err: unknown) {
       setDetailError(
         err instanceof Error ? err.message : "Failed to delete document."
       );
+      setPendingDeleteDoc(null);
     } finally {
       setDeletingId(null);
     }
@@ -210,10 +235,13 @@ export function App() {
   };
 
   const renderDocumentHeader = (doc: DocumentItem) => (
-    <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-      <div className="min-w-0">
+    <div className="theme-card flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
+      <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="truncate text-lg font-semibold text-white">
+          <h2
+            title={doc.filename}
+            className="truncate text-base font-semibold text-slate-900 sm:text-lg"
+          >
             {doc.filename}
           </h2>
           <StatusBadge
@@ -221,7 +249,7 @@ export function App() {
             tone={toneForDocumentStatus(doc.status)}
           />
         </div>
-        <p className="mt-1 text-xs text-slate-400">
+        <p className="mt-1 text-xs text-slate-500">
           {doc.file_type.toUpperCase()} · {formatFileSize(doc.file_size)}
           {doc.page_count ? ` · ${doc.page_count} pages` : ""}
           {doc.duration_seconds ? ` · ${formatClock(doc.duration_seconds)}` : ""}
@@ -231,8 +259,8 @@ export function App() {
       <button
         type="button"
         disabled={deletingId === doc.id}
-        onClick={() => void handleDeleteDocument(doc.id)}
-        className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
+        onClick={() => requestDeleteDocument(doc.id)}
+        className="theme-btn-secondary min-h-[36px] px-3 py-1.5 text-xs hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
       >
         {deletingId === doc.id ? "Deleting..." : "Delete File"}
       </button>
@@ -242,7 +270,7 @@ export function App() {
   const renderWorkspace = () => {
     if (!selectedDoc) {
       return (
-        <div className="mx-auto max-w-2xl space-y-6 py-6">
+        <div className="mx-auto max-w-2xl space-y-6 py-4 sm:py-6">
           <EmptyState
             title="Select or upload a file to get started"
             description="Upload PDFs, audio recordings, or videos to generate summaries, ask grounded questions, and jump directly to cited moments."
@@ -261,12 +289,13 @@ export function App() {
           {renderDocumentHeader(selectedDoc)}
           <div
             role="status"
-            className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-6"
+            aria-live="polite"
+            className="theme-alert-warn rounded-2xl p-6"
           >
-            <p className="text-sm font-semibold text-amber-200">
+            <p className="text-sm font-semibold text-amber-900">
               Processing &ldquo;{selectedDoc.filename}&rdquo;...
             </p>
-            <p className="mt-1 text-xs text-amber-300/80">
+            <p className="mt-1 text-xs text-amber-800">
               {selectedDoc.file_type === "pdf"
                 ? "Extracting page text and building vector embeddings."
                 : "Transcribing speech with timestamps and indexing segments."}
@@ -282,12 +311,12 @@ export function App() {
           {renderDocumentHeader(selectedDoc)}
           <div
             role="alert"
-            className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6"
+            className="theme-alert-error rounded-2xl p-6"
           >
-            <p className="text-sm font-semibold text-rose-200">
+            <p className="text-sm font-semibold text-rose-900">
               Processing failed for &ldquo;{selectedDoc.filename}&rdquo;
             </p>
-            <p className="mt-1 text-xs text-rose-300">
+            <p className="mt-1 text-xs text-rose-700">
               {selectedDoc.error_message ||
                 "An unexpected error occurred while processing this file."}
             </p>
@@ -299,9 +328,9 @@ export function App() {
 
     if (loadingDetail && !selectedDetail) {
       return (
-        <div className="space-y-4">
+        <div className="space-y-4" aria-label="Loading document details">
           {renderDocumentHeader(selectedDoc)}
-          <div className="h-48 animate-pulse rounded-2xl bg-slate-900" />
+          <div className="theme-card h-48 animate-pulse bg-slate-100" />
         </div>
       );
     }
@@ -312,7 +341,7 @@ export function App() {
           {renderDocumentHeader(selectedDoc)}
           <div
             role="alert"
-            className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-5 text-sm text-rose-300"
+            className="theme-alert-error rounded-2xl p-5 text-sm"
           >
             {detailError}
           </div>
@@ -328,16 +357,18 @@ export function App() {
         <div className="space-y-6">
           {renderDocumentHeader(detail)}
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-            <div className="space-y-6">
+            <div className="min-w-0 space-y-6">
               <SummaryPanel documentId={detail.id} />
               <PdfViewerPanel
                 document={detail}
                 citationTarget={citationTarget}
+                onClearCitation={() => setCitationTarget(null)}
               />
             </div>
             <ChatPanel
               documentId={detail.id}
               fileType="pdf"
+              documentName={detail.filename}
               onSelectPage={handleSelectPageCitation}
             />
           </div>
@@ -349,7 +380,7 @@ export function App() {
       <div className="space-y-6">
         {renderDocumentHeader(detail)}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-6">
             <MediaPlayer
               mediaUrl={detail.media_url}
               fileType={detail.file_type}
@@ -366,11 +397,12 @@ export function App() {
               onSeekTimestamp={seekTo}
             />
           </div>
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-6">
             <SummaryPanel documentId={detail.id} />
             <ChatPanel
               documentId={detail.id}
               fileType={detail.file_type}
+              documentName={detail.filename}
               onSeekTimestamp={seekTo}
             />
           </div>
@@ -380,7 +412,7 @@ export function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       <Header
         health={health}
         healthLoading={healthLoading}
@@ -395,10 +427,11 @@ export function App() {
           selectedId={selectedId}
           loading={loadingDocs}
           deletingId={deletingId}
+          deletedDocument={deletedNoticeTarget}
           isOpen={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
           onSelect={handleSelectDocument}
-          onDelete={(id) => void handleDeleteDocument(id)}
+          onDelete={requestDeleteDocument}
           onUploadComplete={handleUploadComplete}
         />
 
@@ -406,13 +439,13 @@ export function App() {
           {healthError && (
             <div
               role="alert"
-              className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300"
+              className="theme-alert-error mb-4 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
             >
               <span>Backend connection notice: {healthError}</span>
               <button
                 type="button"
                 onClick={() => loadHealthAndLibrary()}
-                className="rounded bg-rose-500/20 px-2.5 py-1 font-medium text-rose-200 hover:bg-rose-500/30"
+                className="rounded-md bg-rose-100 px-2.5 py-1 font-medium text-rose-900 transition hover:bg-rose-200"
               >
                 Retry Connection
               </button>
@@ -421,6 +454,20 @@ export function App() {
           {renderWorkspace()}
         </main>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteDoc)}
+        title="Delete file permanently?"
+        description={
+          pendingDeleteDoc
+            ? `This will remove "${pendingDeleteDoc.filename}", its vector embeddings, summary, and conversation history.`
+            : ""
+        }
+        confirmLabel="Delete File"
+        busy={Boolean(deletingId)}
+        onConfirm={() => void confirmDeleteDocument()}
+        onCancel={() => setPendingDeleteDoc(null)}
+      />
     </div>
   );
 }

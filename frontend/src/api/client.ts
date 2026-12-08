@@ -19,10 +19,10 @@ export interface ApiFetchOptions extends RequestInit {
   timeoutMs?: number;
 }
 
-export async function apiFetch<T>(
+async function executeFetch(
   path: string,
   options?: ApiFetchOptions
-): Promise<T> {
+): Promise<Response> {
   const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: callerSignal, ...init } =
     options ?? {};
 
@@ -43,9 +43,8 @@ export async function apiFetch<T>(
     controller.abort();
   }, timeoutMs);
 
-  let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    return await fetch(`${API_BASE_URL}${path}`, {
       ...init,
       signal: controller.signal,
     });
@@ -64,18 +63,29 @@ export async function apiFetch<T>(
     window.clearTimeout(timerId);
     callerSignal?.removeEventListener("abort", onCallerAbort);
   }
+}
+
+async function parseApiError(response: Response): Promise<ApiError> {
+  let detail = `Request failed with status ${response.status}`;
+  try {
+    const data = (await response.json()) as { detail?: string };
+    if (data.detail) {
+      detail = data.detail;
+    }
+  } catch {
+    // Non-JSON error body
+  }
+  return new ApiError(detail, response.status);
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options?: ApiFetchOptions
+): Promise<T> {
+  const response = await executeFetch(path, options);
 
   if (!response.ok) {
-    let detail = `Request failed with status ${response.status}`;
-    try {
-      const data = (await response.json()) as { detail?: string };
-      if (data.detail) {
-        detail = data.detail;
-      }
-    } catch {
-      // Non-JSON error body
-    }
-    throw new ApiError(detail, response.status);
+    throw await parseApiError(response);
   }
 
   if (response.status === 204) {
@@ -89,6 +99,50 @@ export async function apiFetch<T>(
   }
 }
 
-export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  return apiFetch<HealthResponse>("/api/health", { signal });
+function isHealthResponsePayload(data: unknown): data is HealthResponse {
+  if (!data || typeof data !== "object") return false;
+  const candidate = data as Partial<HealthResponse>;
+  return (
+    (candidate.status === "ok" || candidate.status === "degraded") &&
+    typeof candidate.database === "string" &&
+    typeof candidate.vector_store === "string"
+  );
+}
+
+export async function fetchHealth(
+  signal?: AbortSignal
+): Promise<HealthResponse> {
+  const response = await executeFetch("/api/health", { signal });
+
+  if (response.ok) {
+    try {
+      return (await response.json()) as HealthResponse;
+    } catch {
+      throw new ApiError("Malformed JSON response from server.", response.status);
+    }
+  }
+
+  if (response.status === 503) {
+    try {
+      const data: unknown = await response.json();
+      if (isHealthResponsePayload(data)) {
+        return data;
+      }
+      if (
+        data &&
+        typeof data === "object" &&
+        "detail" in data &&
+        typeof (data as { detail?: unknown }).detail === "string"
+      ) {
+        throw new ApiError(
+          (data as { detail: string }).detail,
+          response.status
+        );
+      }
+    } catch (err: unknown) {
+      if (err instanceof ApiError) throw err;
+    }
+  }
+
+  throw await parseApiError(response);
 }

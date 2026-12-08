@@ -124,19 +124,53 @@ def test_chat_streaming_summary_and_timestamp_endpoints(monkeypatch):
         assert client.post(f"/api/documents/{fail_id}/summary").status_code == 409
         assert client.post(f"/api/documents/{fail_id}/timestamps/search", json={"topic": "Hi"}).status_code == 409
 
-        # Missing API key -> 503, provider error -> 502
+        # Missing API key -> 503, invalid key -> 502, rate limit -> 429, timeout -> 504, vector error -> 503
         monkeypatch.setattr(
             rag_service,
             "get_llm",
-            lambda _s=None: (_ for _ in ()).throw(RuntimeError("missing key")),
+            lambda _s=None: (_ for _ in ()).throw(rag_service.MissingApiKeyError("GROQ_API_KEY is not configured.")),
         )
-        assert client.post(f"/api/documents/{pdf_id}/chat", json={"question": "Key?"}).status_code == 503
+        missing_chat = client.post(f"/api/documents/{pdf_id}/chat", json={"question": "Key?"})
+        assert missing_chat.status_code == 503
+        assert "GROQ_API_KEY" in missing_chat.json()["detail"]
         assert client.post(f"/api/documents/{pdf_id}/summary", json={"refresh": True}).status_code == 503
 
-        bad_llm = SimpleNamespace(invoke=lambda _m: (_ for _ in ()).throw(ValueError("upstream failure")))
-        monkeypatch.setattr(rag_service, "get_llm", lambda _s=None: bad_llm)
-        assert client.post(f"/api/documents/{pdf_id}/chat", json={"question": "Fail?"}).status_code == 502
-        assert client.post(f"/api/documents/{pdf_id}/summary", json={"refresh": True}).status_code == 502
+        stream_missing = client.post(f"/api/documents/{pdf_id}/chat/stream", json={"question": "Key?"})
+        assert stream_missing.status_code == 200
+        assert "event: error" in stream_missing.text
+        assert "GROQ_API_KEY is not configured." in stream_missing.text
+
+        auth_exc = type("AuthenticationError", (Exception,), {"status_code": 401})("Invalid API key")
+        monkeypatch.setattr(
+            rag_service,
+            "get_llm",
+            lambda _s=None: SimpleNamespace(invoke=lambda _m: (_ for _ in ()).throw(auth_exc)),
+        )
+        auth_chat = client.post(f"/api/documents/{pdf_id}/chat", json={"question": "Auth?"})
+        assert auth_chat.status_code == 502
+        assert "authentication failed" in auth_chat.json()["detail"].lower()
+
+        rate_exc = type("RateLimitError", (Exception,), {"status_code": 429})("Rate limit")
+        monkeypatch.setattr(
+            rag_service,
+            "get_llm",
+            lambda _s=None: SimpleNamespace(invoke=lambda _m: (_ for _ in ()).throw(rate_exc)),
+        )
+        assert client.post(f"/api/documents/{pdf_id}/chat", json={"question": "Rate?"}).status_code == 429
+
+        monkeypatch.setattr(
+            rag_service,
+            "get_llm",
+            lambda _s=None: SimpleNamespace(invoke=lambda _m: (_ for _ in ()).throw(TimeoutError("timed out"))),
+        )
+        assert client.post(f"/api/documents/{pdf_id}/summary", json={"refresh": True}).status_code == 504
+
+        monkeypatch.setattr(
+            rag_service,
+            "query_document_chunks",
+            lambda *_a, **_kw: (_ for _ in ()).throw(vector_service.VectorRetrievalError("chroma down")),
+        )
+        assert client.post(f"/api/documents/{pdf_id}/chat", json={"question": "Ctx?"}).status_code == 503
 
 
 def test_media_streaming_full_partial_and_invalid_ranges(monkeypatch):
@@ -203,7 +237,7 @@ def test_delete_cleans_up_phase3_records_and_refresh_failure_keeps_cache(monkeyp
         # Failing refresh does not clobber cached summary
         broken_llm = SimpleNamespace(invoke=lambda _m: (_ for _ in ()).throw(ValueError("rate limit")))
         monkeypatch.setattr(rag_service, "get_llm", lambda _s=None: broken_llm)
-        assert client.post(f"/api/documents/{vid_id}/summary", json={"refresh": True}).status_code == 502
+        assert client.post(f"/api/documents/{vid_id}/summary", json={"refresh": True}).status_code == 429
         monkeypatch.setattr(rag_service, "get_llm", lambda _s=None: fake_llm)
         still_cached = client.post(f"/api/documents/{vid_id}/summary", json={"refresh": False})
         assert still_cached.status_code == 200

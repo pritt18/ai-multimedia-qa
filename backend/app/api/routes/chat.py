@@ -14,7 +14,11 @@ from app.schemas.chat import (
     ChatRequest,
     ChatResponse,
 )
-from app.services.rag_service import answer_question, stream_question
+from app.services.rag_service import (
+    answer_question,
+    classify_llm_error,
+    stream_question,
+)
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/documents", tags=["chat"])
@@ -72,16 +76,12 @@ def chat_with_document(
     doc = _get_ready_document(db, document_id)
     try:
         _, assistant_msg = answer_question(db, doc, question, settings=settings)
-    except RuntimeError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
     except Exception as exc:
         logger.exception("Chat response generation failed for document %s: %s", document_id, exc)
+        status_code, detail = classify_llm_error(exc)
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="AI provider failed to generate response.",
+            status_code=status_code,
+            detail=detail,
         ) from exc
 
     msg_response = ChatMessageResponse.model_validate(assistant_msg)

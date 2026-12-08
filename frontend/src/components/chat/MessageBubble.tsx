@@ -1,9 +1,12 @@
 import type { ChatMessage, Citation, FileType } from "../../types/api";
 import { formatClock } from "../../utils/format";
+import { CopyButton } from "../common/CopyButton";
+import { MarkdownRenderer } from "../common/MarkdownRenderer";
 
 interface MessageBubbleProps {
   message: ChatMessage;
   fileType: FileType;
+  documentName?: string;
   isStreaming?: boolean;
   onSeekTimestamp?: (seconds: number) => void;
   onSelectPage?: (pageNumber: number, snippet: string) => void;
@@ -12,11 +15,18 @@ interface MessageBubbleProps {
 export function MessageBubble({
   message,
   fileType,
+  documentName,
   isStreaming = false,
   onSeekTimestamp,
   onSelectPage,
 }: MessageBubbleProps) {
   const isUser = message.role === "user";
+  const showCopy = !isUser && !isStreaming && Boolean(message.content.trim());
+
+  const buildTooltip = (citation: Citation) => {
+    const prefix = documentName ? `${documentName}: ` : "";
+    return `${prefix}${citation.snippet}`;
+  };
 
   const renderCitationChip = (citation: Citation, idx: number) => {
     if (fileType !== "pdf" && citation.start_time !== null && onSeekTimestamp) {
@@ -26,9 +36,17 @@ export function MessageBubble({
           key={idx}
           type="button"
           onClick={() => onSeekTimestamp(startTime)}
-          title={citation.snippet}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25"
+          title={buildTooltip(citation)}
+          aria-label={`Play from ${formatClock(startTime)}`}
+          className="theme-btn-soft inline-flex min-h-[30px] items-center gap-1.5 px-2.5 py-1 text-xs"
         >
+          <svg
+            className="h-3.5 w-3.5 shrink-0"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+          >
+            <path d="M8 5.14v14l11-7-11-7Z" />
+          </svg>
           <span>Play {formatClock(startTime)}</span>
         </button>
       );
@@ -41,9 +59,24 @@ export function MessageBubble({
           key={idx}
           type="button"
           onClick={() => onSelectPage(pageNumber, citation.snippet)}
-          title={citation.snippet}
-          className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-1 text-xs font-medium text-indigo-300 hover:bg-indigo-500/25"
+          title={buildTooltip(citation)}
+          aria-label={`Jump to Page ${pageNumber}`}
+          className="theme-btn-soft inline-flex min-h-[30px] items-center gap-1.5 px-2.5 py-1 text-xs"
         >
+          <svg
+            className="h-3.5 w-3.5 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"
+            />
+            <path strokeLinecap="round" strokeLinejoin="round" d="M14 3v5h5" />
+          </svg>
           <span>Page {pageNumber}</span>
         </button>
       );
@@ -53,30 +86,71 @@ export function MessageBubble({
   };
 
   return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+    <article className={`flex min-w-0 ${isUser ? "justify-end" : "justify-start"}`}>
       <div
-        className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm ${
+        className={`min-w-0 max-w-full sm:max-w-[88%] rounded-2xl px-4 py-3 text-sm ${
           isUser
-            ? "bg-indigo-600 text-white"
-            : "border border-slate-800 bg-slate-900 text-slate-100"
+            ? "border border-blue-200 bg-blue-50 text-blue-950"
+            : "border border-slate-200 bg-white text-slate-800 shadow-sm"
         }`}
       >
-        <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider opacity-75">
-          {isUser ? "You" : "Assistant"}
-        </p>
+        <div className="mb-1.5 flex items-center justify-between gap-3">
+          <span
+            className={`text-[11px] font-semibold uppercase tracking-wider ${
+              isUser ? "text-blue-700" : "text-slate-500"
+            }`}
+          >
+            {isUser ? "You" : "Assistant"}
+          </span>
 
-        <p className="whitespace-pre-line leading-relaxed">
-          {message.content || (isStreaming ? "Thinking..." : "")}
-        </p>
+          {showCopy && (
+            <CopyButton
+              text={message.content}
+              ariaLabel="Copy answer"
+            />
+          )}
+        </div>
+
+        {isUser ? (
+          <p className="whitespace-pre-wrap break-words leading-relaxed">
+            {message.content}
+          </p>
+        ) : message.content ? (
+          <MarkdownRenderer content={message.content} />
+        ) : isStreaming ? (
+          <div className="flex items-center gap-2 text-xs text-slate-500">
+            <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-blue-600" />
+            <span>Thinking...</span>
+          </div>
+        ) : null}
+
+        {!isUser && isStreaming && message.content && (
+          <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-blue-600">
+            <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600" />
+            <span>Streaming...</span>
+          </div>
+        )}
 
         {!isUser && message.citations.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-800 pt-2.5">
-            {message.citations.map((citation, idx) =>
-              renderCitationChip(citation, idx)
-            )}
+          <div className="mt-3 border-t border-slate-200 pt-2.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span className="font-medium uppercase tracking-wider">
+                Sources
+              </span>
+              {documentName && (
+                <span className="truncate text-slate-500" title={documentName}>
+                  {documentName}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {message.citations.map((citation, idx) =>
+                renderCitationChip(citation, idx)
+              )}
+            </div>
           </div>
         )}
       </div>
-    </div>
+    </article>
   );
 }
