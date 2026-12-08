@@ -1,4 +1,4 @@
-# Multimodal AI Knowledge Assistant
+# AI Document & Multimedia Q&A Web Application
 
 An AI-powered workspace that unifies PDF documents, audio recordings, and video files into a single semantic knowledge base. Upload content to extract text or timestamped transcripts, generate cached summaries, ask grounded questions over streaming RAG, and jump directly to cited pages or playback timestamps.
 
