@@ -1,7 +1,18 @@
 import type { HealthResponse } from "../types/api";
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:8000";
+export function resolveApiBaseUrl(
+  configuredUrl: string | undefined,
+  isProd: boolean
+): string {
+  const normalized = (configuredUrl ?? "").trim().replace(/\/+$/, "");
+  if (normalized) return normalized;
+  return isProd ? "" : "http://localhost:8000";
+}
+
+export const API_BASE_URL = resolveApiBaseUrl(
+  import.meta.env.VITE_API_URL,
+  import.meta.env.PROD
+);
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 

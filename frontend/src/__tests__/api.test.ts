@@ -5,7 +5,7 @@ import {
   sendChatQuestion,
   streamChatQuestion,
 } from "../api/chat";
-import { ApiError, apiFetch, fetchHealth } from "../api/client";
+import { ApiError, apiFetch, fetchHealth, resolveApiBaseUrl } from "../api/client";
 import {
   deleteDocument,
   getDocument,
@@ -72,6 +72,14 @@ describe("API modules", () => {
     expect(degraded.status).toBe("degraded");
     expect(degraded.database).toBe("error");
     expect(degraded.vector_store).toBe("ok");
+  });
+
+  it("resolves API base URL safely across dev and production environments", () => {
+    expect(resolveApiBaseUrl("https://api.example.com/", true)).toBe(
+      "https://api.example.com"
+    );
+    expect(resolveApiBaseUrl(undefined, true)).toBe("");
+    expect(resolveApiBaseUrl("", false)).toBe("http://localhost:8000");
   });
 
   it("resolves media URLs and calls document, summary, chat, and timestamp endpoints", async () => {
