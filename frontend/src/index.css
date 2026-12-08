@@ -1,3 +1,109 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --bg-app: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-sidebar: #f1f5f9;
+  --bg-subtle: #f8fafc;
+  --bg-accent-soft: #eff6ff;
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --border-default: #e2e8f0;
+  --accent-primary: #2563eb;
+  --accent-hover: #1d4ed8;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    overflow-x: hidden;
+  }
+
+  body {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    overflow-x: hidden;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  label:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .theme-card {
+    @apply rounded-2xl border border-slate-200 bg-white shadow-sm;
+  }
+
+  .theme-inset {
+    @apply rounded-xl border border-slate-200 bg-slate-50;
+  }
+
+  .theme-input {
+    @apply rounded-xl border border-slate-200 bg-white text-slate-900 placeholder-slate-400 transition focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15;
+  }
+
+  .theme-btn-primary {
+    @apply rounded-lg bg-blue-600 font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .theme-btn-secondary {
+    @apply rounded-lg border border-slate-200 bg-white font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .theme-btn-soft {
+    @apply rounded-lg border border-blue-200 bg-blue-50 font-medium text-blue-700 transition hover:border-blue-300 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .theme-alert-error {
+    @apply rounded-xl border border-rose-200 bg-rose-50 text-rose-800;
+  }
+
+  .theme-alert-warn {
+    @apply rounded-xl border border-amber-200 bg-amber-50 text-amber-900;
+  }
+
+  .theme-alert-success {
+    @apply rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800;
+  }
+
+  .theme-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+  .theme-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .theme-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .theme-scroll::-webkit-scrollbar-thumb {
+    background-color: #cbd5e1;
+    border-radius: 9999px;
+  }
+
+  .theme-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: #94a3b8;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,44 +1,56 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routes import upload
-from app.routes import chat
-from app.routes import summary
-from app.routes import timestamps
-from fastapi.staticfiles import StaticFiles
-
-app = FastAPI()
-app.mount(
-    "/uploads",
-    StaticFiles(directory="uploads"),
-    name="uploads"
-)
+from app.api.routes import chat, documents, health, media, summaries, timestamps
+from app.core.config import get_settings
+from app.core.logging import configure_logging, get_logger
+from app.db.session import init_db
 
 
-# CORS CONFIGURATION
-origins = [
-    "http://localhost:3000",
-    "https://ai-multimedia-qa-ochre.vercel.app",
-]
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    logger = get_logger(__name__)
+    init_db()
+    logger.info("Application initialized in %s mode", settings.environment)
+    yield
 
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title=settings.app_name,
+        version="2.0.0",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["Content-Range", "Accept-Ranges", "Content-Length"],
+    )
+
+    app.include_router(health.router, prefix="/api")
+    app.include_router(documents.router, prefix="/api")
+    app.include_router(chat.router, prefix="/api")
+    app.include_router(summaries.router, prefix="/api")
+    app.include_router(timestamps.router, prefix="/api")
+    app.include_router(media.router, prefix="/api")
+
+    @app.get("/")
+    def root() -> dict[str, str]:
+        return {
+            "name": settings.app_name,
+            "status": "running",
+        }
+
+    return app
 
 
-app.include_router(upload.router)
-app.include_router(chat.router)
-app.include_router(summary.router)
-app.include_router(timestamps.router)
-
-
-@app.get("/")
-def home():
-    return {
-        "message": "AI Multimedia Q&A Backend Running"
-    }
+app = create_app()
