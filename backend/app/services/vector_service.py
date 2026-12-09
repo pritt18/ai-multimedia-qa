@@ -2,7 +2,7 @@ from dataclasses import dataclass
 import math
 import re
 import threading
-from typing import Any, Optional, Protocol
+from typing import Any, Callable, Optional, Protocol
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -48,18 +48,46 @@ class TimestampMatch:
 
 
 class LocalSentenceEmbedder:
-    def __init__(self, model_name: str):
-        from sentence_transformers import SentenceTransformer
+    def __init__(self, model_name: str, prefer_onnx: bool = False):
+        self._model = None
+        self._onnx_ef = None
+        if prefer_onnx and model_name == "all-MiniLM-L6-v2":
+            try:
+                from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+
+                logger.info(
+                    "Using lightweight ChromaDB ONNXMiniLM_L6_V2 embeddings for production"
+                )
+                self._onnx_ef = ONNXMiniLM_L6_V2()
+                return
+            except Exception as exc:
+                logger.warning(
+                    "ONNXMiniLM_L6_V2 unavailable (%s); falling back to SentenceTransformer",
+                    exc,
+                )
 
         try:
-            self._model = SentenceTransformer(model_name, local_files_only=True)
-        except Exception:
-            logger.info("Downloading SentenceTransformer model '%s'", model_name)
-            self._model = SentenceTransformer(model_name)
+            from sentence_transformers import SentenceTransformer
+
+            try:
+                self._model = SentenceTransformer(model_name, local_files_only=True)
+            except Exception:
+                logger.info("Downloading SentenceTransformer model '%s'", model_name)
+                self._model = SentenceTransformer(model_name)
+        except ModuleNotFoundError:
+            from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+
+            logger.info(
+                "sentence-transformers unavailable; using ChromaDB ONNXMiniLM_L6_V2 embeddings"
+            )
+            self._onnx_ef = ONNXMiniLM_L6_V2()
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
+        if self._onnx_ef is not None:
+            vectors = self._onnx_ef(texts)
+            return [[float(x) for x in vec] for vec in vectors]
         vectors = self._model.encode(texts, normalize_embeddings=True)
         return vectors.tolist()
 
@@ -68,19 +96,29 @@ class LocalSentenceEmbedder:
 
 
 class OpenAIEmbedder:
+    _BATCH_SIZE = 100
+
     def __init__(self, api_key: str, model: str = "text-embedding-3-small"):
-        if not api_key:
+        cleaned_key = (api_key or "").strip()
+        if not cleaned_key:
             raise RuntimeError("OpenAI embedding provider requires OPENAI_API_KEY.")
         from openai import OpenAI
 
-        self._client = OpenAI(api_key=api_key)
+        try:
+            self._client = OpenAI(api_key=cleaned_key, timeout=25.0, max_retries=1)
+        except TypeError:
+            self._client = OpenAI(api_key=cleaned_key)
         self._model = model
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
-        resp = self._client.embeddings.create(model=self._model, input=texts)
-        return [item.embedding for item in resp.data]
+        embeddings: list[list[float]] = []
+        for start in range(0, len(texts), self._BATCH_SIZE):
+            batch = texts[start : start + self._BATCH_SIZE]
+            resp = self._client.embeddings.create(model=self._model, input=batch)
+            embeddings.extend([float(x) for x in item.embedding] for item in resp.data)
+        return embeddings
 
     def embed_query(self, text: str) -> list[float]:
         return self.embed_documents([text])[0]
@@ -94,6 +132,7 @@ _embedder_key: Optional[tuple[str, str]] = None
 def get_embedder(settings: Optional[Settings] = None) -> Embedder:
     global _embedder_instance, _embedder_key
     cfg = settings or get_settings()
+    prefer_onnx = cfg.environment.lower() == "production"
     key = (cfg.embedding_provider, cfg.embedding_model)
 
     if _embedder_instance is None or _embedder_key != key:
@@ -102,7 +141,10 @@ def get_embedder(settings: Optional[Settings] = None) -> Embedder:
                 if cfg.embedding_provider == "openai":
                     _embedder_instance = OpenAIEmbedder(cfg.openai_api_key)
                 else:
-                    _embedder_instance = LocalSentenceEmbedder(cfg.embedding_model)
+                    _embedder_instance = LocalSentenceEmbedder(
+                        cfg.embedding_model,
+                        prefer_onnx=prefer_onnx,
+                    )
                 _embedder_key = key
     return _embedder_instance
 
@@ -195,6 +237,48 @@ def chunk_transcript_segments(
     return chunks
 
 
+def build_chunks_from_document(doc: Any) -> list[TextChunk]:
+    """Rebuild indexable TextChunk objects from persisted database document content."""
+    doc_id = str(doc.id)
+    if getattr(doc, "file_type", None) == "pdf":
+        extracted = (getattr(doc, "extracted_text", None) or "").strip()
+        if not extracted:
+            return []
+        raw_blocks = [block.strip() for block in extracted.split("\n\n") if block.strip()]
+        page_cap = getattr(doc, "page_count", None)
+        pages = [
+            PageText(
+                page_number=min(idx, int(page_cap)) if page_cap else idx,
+                text=block,
+            )
+            for idx, block in enumerate(raw_blocks, start=1)
+        ]
+        return chunk_pdf_pages(doc_id, pages)
+
+    raw_segments = getattr(doc, "segments", None) or []
+    if raw_segments:
+        seg_data = [
+            TranscriptSegmentData(
+                segment_index=int(getattr(seg, "segment_index", idx)),
+                start_time=float(getattr(seg, "start_time", 0.0)),
+                end_time=float(getattr(seg, "end_time", 0.0)),
+                text=str(getattr(seg, "text", "")),
+            )
+            for idx, seg in enumerate(raw_segments)
+        ]
+        return chunk_transcript_segments(doc_id, str(doc.file_type), seg_data)
+
+    extracted = (getattr(doc, "extracted_text", None) or "").strip()
+    if not extracted:
+        return []
+    duration = float(getattr(doc, "duration_seconds", 0.0) or 0.0)
+    return chunk_transcript_segments(
+        doc_id,
+        str(doc.file_type),
+        [TranscriptSegmentData(segment_index=0, start_time=0.0, end_time=duration, text=extracted)],
+    )
+
+
 def index_document_chunks(
     chunks: list[TextChunk],
     embedder: Optional[Embedder] = None,
@@ -230,6 +314,7 @@ def query_document_chunks(
     k: int = 4,
     embedder: Optional[Embedder] = None,
     settings: Optional[Settings] = None,
+    fallback_reindex: Optional[Callable[[], list[TextChunk]]] = None,
 ) -> list[RetrievedChunk]:
     cleaned_query = query.strip()
     if not cleaned_query:
@@ -239,6 +324,14 @@ def query_document_chunks(
         collection = get_knowledge_collection()
         existing = collection.get(where={"document_id": document_id}, include=[])
         doc_count = len(existing.get("ids") or [])
+        if doc_count == 0 and fallback_reindex is not None:
+            rebuilt_chunks = fallback_reindex()
+            if rebuilt_chunks:
+                doc_count = index_document_chunks(
+                    rebuilt_chunks,
+                    embedder=embedder,
+                    settings=settings,
+                )
         if doc_count == 0:
             return []
 

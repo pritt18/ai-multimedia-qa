@@ -6,6 +6,7 @@ pydantic-settings
 sqlalchemy
 psycopg2-binary
 chromadb
+sentence-transformers
 
 langchain
 langchain-groq
