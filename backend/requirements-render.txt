@@ -12,3 +12,4 @@ langchain-groq
 langchain-text-splitters
 pypdf
 openai
+psycopg[binary]>=3.2,<4.0
